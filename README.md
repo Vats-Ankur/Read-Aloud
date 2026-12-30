@@ -59,6 +59,8 @@ macOS asks again after each update.
 
 Good to know on Linux:
 
+- The app starts when you sign in, and restarts by itself after a crash. If you choose *Quit*, it stays closed until
+  you open it again, press the hotkey or sign in. Check it with `systemctl --user status read-aloud`.
 - Linux keeps the last selection, so the hotkey may read earlier text when nothing is selected.
 - On a desktop other than GNOME, add a keyboard shortcut yourself that runs `~/.local/bin/read-aloud --read-selection`.
 

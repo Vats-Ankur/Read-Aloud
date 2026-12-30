@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 
 DETACHED = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+SERVICE = "read-aloud.service"
 
 
 def _url(port: int, path: str) -> str:
@@ -24,12 +25,27 @@ def is_running(port: int) -> bool:
         return False
 
 
+def _start_service() -> bool:
+    """Linux: start the installed background service, which restarts the app after a crash."""
+    from .config import APP_DIR
+    if not (APP_DIR.parent / "systemd" / "user" / SERVICE).exists():
+        return False
+    try:
+        subprocess.run(["systemctl", "--user", "reset-failed", SERVICE], timeout=10, capture_output=True, check=False)
+        return subprocess.run(["systemctl", "--user", "start", SERVICE], timeout=10, capture_output=True,
+                              check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def start_app() -> None:
     """Start Read Aloud in the background: the packaged .exe, or pythonw -m read_aloud in development."""
     if getattr(sys, "frozen", False):
         cmd = [sys.executable]
     else:
         from .config import PROJECT_ROOT
+        if sys.platform.startswith("linux") and _start_service():
+            return
         pythonw = sys.executable.replace("python.exe", "pythonw.exe")
         cmd = [pythonw, str(PROJECT_ROOT / "run_read_aloud.pyw")]
     if sys.platform == "win32":

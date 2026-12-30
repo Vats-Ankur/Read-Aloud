@@ -18,20 +18,28 @@ PY="$VENV/bin/python"
 BIN="$HOME/.local/bin/read-aloud"
 MENU="$DATA/applications/read-aloud.desktop"
 AUTOSTART="$CONF/autostart/read-aloud.desktop"
+SERVICE="$CONF/systemd/user/read-aloud.service"
 ICON="$DATA/icons/hicolor/256x256/apps/read-aloud.png"
 SCRIPT="$DATA/nautilus/scripts/Read Aloud"
 
 [ "$(id -u)" -ne 0 ] || { echo "Run this as your normal user, not with sudo."; exit 1; }
 
-stop_app() { pkill -u "$(id -u)" -f "^$PY $APP/run_read_aloud.pyw" 2>/dev/null || true; }
+has_systemd() { systemctl --user show-environment >/dev/null 2>&1; }
+
+stop_app() {
+    systemctl --user stop read-aloud.service >/dev/null 2>&1 || true
+    pkill -u "$(id -u)" -f "^$PY $APP/run_read_aloud.pyw" 2>/dev/null || true
+}
 
 if [ "${1:-}" = "--uninstall" ]; then
     stop_app
     if [ -x "$PY" ]; then
         (cd "$APP" && "$PY" -c "from read_aloud import linuxapi; linuxapi.unregister_shortcut()") 2>/dev/null || true
     fi
+    systemctl --user disable read-aloud.service >/dev/null 2>&1 || true
     rm -rf "$APP" "$VENV"
-    rm -f "$BIN" "$MENU" "$AUTOSTART" "$ICON" "$SCRIPT"
+    rm -f "$BIN" "$MENU" "$AUTOSTART" "$ICON" "$SCRIPT" "$SERVICE"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
     if [ -d "$BASE/models" ]; then
         read -r -p "Delete the voice model too (about 340 MB)? [y/N] " answer || answer=n
         case "$answer" in [yY]*) rm -rf "$BASE/models" ;; esac
@@ -59,7 +67,8 @@ fi
 
 echo "2/4  App files"
 stop_app
-mkdir -p "$BASE" "$(dirname "$BIN")" "$(dirname "$MENU")" "$(dirname "$ICON")" "$(dirname "$SCRIPT")" "$CONF/autostart"
+mkdir -p "$BASE" "$(dirname "$BIN")" "$(dirname "$MENU")" "$(dirname "$ICON")" "$(dirname "$SCRIPT")" "$CONF/autostart" \
+    "$(dirname "$SERVICE")"
 rm -rf "$APP"
 mkdir -p "$APP"
 cp -R "$SRC/read_aloud" "$SRC/assets" "$SRC/run_read_aloud.pyw" "$SRC/requirements-linux.txt" "$SRC/LICENSE" "$APP/"
@@ -75,6 +84,11 @@ echo "4/4  Menu entry, command and autostart"
 cp "$APP/assets/icon256.png" "$ICON"
 cat > "$BIN" <<EOF
 #!/bin/sh
+# Without arguments, start the background service, which restarts the app after a crash.
+if [ \$# -eq 0 ] && [ -f "$SERVICE" ]; then
+    systemctl --user reset-failed read-aloud.service 2>/dev/null
+    systemctl --user start read-aloud.service 2>/dev/null && exit 0
+fi
 exec "$PY" "$APP/run_read_aloud.pyw" "\$@"
 EOF
 chmod +x "$BIN"
@@ -88,11 +102,32 @@ Icon=read-aloud
 Categories=Utility;Accessibility;
 Terminal=false
 EOF
-if [ "$AUTO" = 1 ]; then
+rm -f "$AUTOSTART"
+if has_systemd; then
+    cat > "$SERVICE" <<EOF
+[Unit]
+Description=Read Aloud
+PartOf=graphical-session.target
+After=graphical-session.target
+# Give up after 5 crashes in 5 minutes, so a permanent fault does not loop forever.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+ExecStart="$PY" "$APP/run_read_aloud.pyw"
+# Choosing Quit ends the app normally, and then it stays closed.
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+    systemctl --user daemon-reload
+    systemctl --user disable read-aloud.service >/dev/null 2>&1 || true
+    if [ "$AUTO" = 1 ]; then systemctl --user enable --quiet read-aloud.service; fi
+elif [ "$AUTO" = 1 ]; then
     cp "$MENU" "$AUTOSTART"
     echo "X-GNOME-Autostart-Delay=5" >> "$AUTOSTART"
-else
-    rm -f "$AUTOSTART"
 fi
 cat > "$SCRIPT" <<EOF
 #!/bin/sh
