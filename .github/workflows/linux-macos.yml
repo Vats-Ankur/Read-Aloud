@@ -1,0 +1,73 @@
+name: Linux and macOS tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-macos]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install Read Aloud
+        run: ./installer/install_linux.sh --no-autostart
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          PY=~/.local/share/read-aloud/venv/bin/python
+          $PY -m pip install -q -r requirements-dev.txt
+          $PY -m pytest -q
+      - name: Uninstall
+        run: echo n | ./installer/install_linux.sh --uninstall
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.13'
+      - name: Build and install the app
+        run: ./installer/install_macos.sh
+      - name: The installed app starts
+        run: |
+          for i in $(seq 40); do curl -s http://127.0.0.1:47821/status && break; sleep 1; done
+          curl -sf http://127.0.0.1:47821/status
+          cat ~/Library/Application\ Support/Read\ Aloud/logs/read_aloud.log
+          pkill -f "Read Aloud.app/Contents/MacOS"
+      - name: Unit tests
+        run: |
+          build/macos/venv/bin/python -m pip install -q -r requirements-dev.txt
+          build/macos/venv/bin/python -m pytest -q
+      - name: Download the voice model
+        run: |
+          build/macos/venv/bin/python tools/download_models.py
+          mv models "$HOME/Library/Application Support/Read Aloud/"
+      - name: The installed app loads the voice and reads
+        run: |
+          open "$HOME/Applications/Read Aloud.app"
+          for i in $(seq 90); do curl -s http://127.0.0.1:47821/status | grep -q idle && break; sleep 1; done
+          curl -sf -H 'Content-Type: application/json' -d '{"text":"Hello from a Mac. This is Read Aloud."}' http://127.0.0.1:47821/speak
+          sleep 6
+          curl -s http://127.0.0.1:47821/status
+          LOG=~/Library/Application\ Support/Read\ Aloud/logs/read_aloud.log
+          cat "$LOG"
+          grep -q "voice ready" "$LOG"
+      - name: Hotkey and selection in TextEdit
+        run: |
+          pkill -f "Read Aloud.app/Contents/MacOS" || true
+          build/macos/venv/bin/python tools/check_macos.py
+      - name: Uninstall
+        if: always()
+        run: echo n | ./installer/install_macos.sh --uninstall

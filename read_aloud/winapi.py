@@ -12,6 +12,9 @@ import time
 from ctypes import wintypes
 from typing import Callable
 
+GRAB_ON_UI_THREAD = False
+TRACKS_MOUSE = True
+
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 

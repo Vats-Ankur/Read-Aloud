@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QClipboard, QColor, QCursor, QFont, QGuiApplication, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from . import winapi
 from .config import Settings
+from .desktop import native
 
 log = logging.getLogger("read_aloud")
 ACCENT = "#7c5cff"
@@ -54,10 +54,11 @@ def logo_pixmap(size: int) -> QPixmap:
 
 # Windows where a drag is never a text selection: desktop, taskbar, File Explorer, start menu.
 NOT_TEXT_WINDOWS = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "CabinetWClass",
-                    "Windows.UI.Core.CoreWindow", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"}
+                    "Windows.UI.Core.CoreWindow", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
+                    "Finder", "Dock", "Window Server", "Control Center"}   # the second line: macOS
 
 
-class SelectionWatcher(QObject):
+class MouseSelectionWatcher(QObject):
     """Watches the mouse and emits `selected` after a gesture that usually selects text:
     a drag inside a window (that did not move the window), or a double-click.
 
@@ -80,12 +81,12 @@ class SelectionWatcher(QObject):
         self._timer.start()
 
     def _poll(self) -> None:
-        down = winapi.left_button_down()
+        down = native.left_button_down()
         pos = QCursor.pos()
         if down and not self._down:
             self._down, self._down_pos, self._down_at = True, pos, time.monotonic()
-            self._down_window = winapi.window_under_cursor()
-            self._down_rect = winapi.window_rect(self._down_window)
+            self._down_window = native.window_under_cursor()
+            self._down_rect = native.window_rect(self._down_window)
             self.pressed.emit(pos)
         elif not down and self._down:
             self._down = False
@@ -93,19 +94,43 @@ class SelectionWatcher(QObject):
 
     def _on_release(self, pos: QPoint) -> None:
         now = time.monotonic()
-        cls = winapi.window_class(self._down_window)
+        cls = native.window_class(self._down_window)
         moved = (pos - self._down_pos).manhattanLength() > 10 and now - self._down_at > 0.12
-        double = (now - self._last_up) * 1000 < winapi.double_click_ms() and \
+        double = (now - self._last_up) * 1000 < native.double_click_ms() and \
             (pos - self._last_up_pos).manhattanLength() < 6
         self._last_up, self._last_up_pos = now, pos
-        window_moved = winapi.window_rect(self._down_window) != self._down_rect
-        own = winapi.foreground_is_own_process() or winapi.window_is_own(self._down_window)
+        window_moved = native.window_rect(self._down_window) != self._down_rect
+        own = native.foreground_is_own_process() or native.window_is_own(self._down_window)
         show = (moved or double) and not window_moved and not own and cls not in NOT_TEXT_WINDOWS
         if moved or double:
             log.info("release: window=%s moved=%s double=%s window_moved=%s own=%s -> show=%s",
                      cls, moved, double, window_moved, own, show)
         if show:
             self.selected.emit(pos)
+
+
+class LinuxSelectionWatcher(QObject):
+    """Emits `selected` when the Linux selection buffer changes and then stays still for a moment.
+
+    Wayland hides the pointer's position from programs, so there the position is None."""
+    selected = Signal(object)          # QPoint, or None when the pointer's position is unknown
+    pressed = Signal(QPoint)           # never emitted: Linux does not report clicks in other apps
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self._clipboard = QGuiApplication.clipboard()
+        self._timer = QTimer(self, singleShot=True, interval=400, timeout=self._settled)
+        self._clipboard.selectionChanged.connect(self._timer.start)
+
+    def _settled(self) -> None:
+        if not self.settings.floating_button or self._clipboard.ownsSelection():
+            return
+        if self._clipboard.text(QClipboard.Mode.Selection).strip():
+            self.selected.emit(None if native.is_wayland() else QCursor.pos())
+
+
+SelectionWatcher = MouseSelectionWatcher if native.TRACKS_MOUSE else LinuxSelectionWatcher
 
 
 class FloatingButton(QWidget):
@@ -116,6 +141,7 @@ class FloatingButton(QWidget):
     def __init__(self):
         super().__init__(None, NO_FOCUS_FLAGS)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)   # macOS hides tool windows of background apps
         self.setAttribute(Qt.WA_TranslucentBackground)
         button = QPushButton("  Read Aloud", self)
         button.setIcon(app_icon())
@@ -132,8 +158,11 @@ class FloatingButton(QWidget):
         layout.addWidget(button)
         self._hide_timer = QTimer(self, singleShot=True, interval=4000, timeout=self.hide)
 
-    def show_at(self, pos: QPoint) -> None:
+    def show_at(self, pos: QPoint | None) -> None:
         self.adjustSize()
+        if pos is None:                # pointer position unknown: bottom centre of the main screen
+            area = QGuiApplication.primaryScreen().availableGeometry()
+            pos = QPoint(area.center().x() - self.width() // 2 - 12, area.bottom() - self.height() - 42)
         screen = QGuiApplication.screenAt(pos) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
         x = min(max(pos.x() + 12, area.left()), area.right() - self.width())
@@ -164,6 +193,7 @@ class MiniPlayer(QWidget):
     def __init__(self, speed: float):
         super().__init__(None, NO_FOCUS_FLAGS)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)   # macOS hides tool windows of background apps
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.speed = speed
         self._drag_from: QPoint | None = None

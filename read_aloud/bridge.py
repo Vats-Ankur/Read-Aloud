@@ -9,7 +9,8 @@ is checked too, which blocks DNS-rebinding tricks.
 API (JSON):
     GET  /status                     -> {"app": "read_aloud", "version": ..., "state": ...}
     POST /speak    {"text": "..."}   -> starts reading the text
-    POST /control  {"action": "pause" | "stop" | "skip"}
+    POST /control  {"action": "pause" | "stop" | "skip" | "read-selection"}
+                   ("read-selection" is for local programs only, not browser extensions)
 """
 
 from __future__ import annotations
@@ -134,7 +135,8 @@ def make_handler(handlers: Handlers, port: int, office_origins: tuple[str, ...])
                 self._reply(200, {"ok": True})
             elif self.path == "/control":
                 action = body.get("action")
-                if action not in ("pause", "stop", "skip"):
+                local = self.headers.get("Origin") is None
+                if action not in ("pause", "stop", "skip") and not (action == "read-selection" and local):
                     self._reply(400, {"error": "unknown action"})
                     return
                 handlers.control(action)

@@ -32,18 +32,41 @@ def start_app() -> None:
         from .config import PROJECT_ROOT
         pythonw = sys.executable.replace("python.exe", "pythonw.exe")
         cmd = [pythonw, str(PROJECT_ROOT / "run_read_aloud.pyw")]
-    subprocess.Popen(cmd, creationflags=DETACHED, close_fds=True)
+    if sys.platform == "win32":
+        subprocess.Popen(cmd, creationflags=DETACHED, close_fds=True)
+    else:
+        subprocess.Popen(cmd, start_new_session=True, close_fds=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _ensure_running(port: int, wait_s: float) -> None:
+    if is_running(port):
+        return
+    start_app()
+    end = time.monotonic() + wait_s
+    while not is_running(port):
+        if time.monotonic() > end:
+            raise RuntimeError("Read Aloud did not start in time.")
+        time.sleep(0.5)
+
+
+def read_selection(port: int, wait_s: float = 40) -> None:
+    """Ask Read Aloud to read the current selection, starting the app first if it is not running."""
+    _ensure_running(port, wait_s)
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end:
+        with urllib.request.urlopen(_url(port, "/status"), timeout=2) as resp:
+            if json.load(resp).get("state") != "loading":
+                break
+        time.sleep(0.3)
+    data = json.dumps({"action": "read-selection"}).encode("utf-8")
+    req = urllib.request.Request(_url(port, "/control"), data=data, headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=5).close()
 
 
 def send_text(text: str, port: int, source: str = "explorer", wait_s: float = 40) -> None:
     """Send text to Read Aloud, starting the app first if it is not running."""
-    if not is_running(port):
-        start_app()
-        end = time.monotonic() + wait_s
-        while not is_running(port):
-            if time.monotonic() > end:
-                raise RuntimeError("Read Aloud did not start in time.")
-            time.sleep(0.5)
+    _ensure_running(port, wait_s)
     data = json.dumps({"text": text, "source": source}).encode("utf-8")
     req = urllib.request.Request(_url(port, "/speak"), data=data, headers={"Content-Type": "application/json"})
     # The voice may still be loading just after start: retry a few times.

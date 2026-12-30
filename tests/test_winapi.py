@@ -1,6 +1,11 @@
+import sys
+
 import pytest
 
-from read_aloud import winapi
+if sys.platform != "win32":
+    pytest.skip("Windows only", allow_module_level=True)
+
+from read_aloud import winapi  # noqa: E402
 
 
 def test_parse_hotkey():
