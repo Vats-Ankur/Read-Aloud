@@ -14,14 +14,13 @@ Read Aloud connects to the internet only when you ask it to:
 
 Everything else stays on your PC:
 
-- The local bridge used by the browser extension and Office add-ins listens only on `127.0.0.1`
+- The local bridge, used by the hotkey command and other programs on your computer, listens only on `127.0.0.1`
   and is not reachable from other computers.
 - Smart punctuation talks only to Ollama on your own PC (`127.0.0.1:11434`).
 - Logs stay on your PC and record text lengths, never the text itself.
 
 ## Removing Read Aloud
 
-Uninstall it from *Settings > Apps > Installed apps*. The uninstaller removes the File Explorer menu
-entry and the Word/Outlook add-in registration as well.
+Run `./installer/install_linux.sh --uninstall` on Linux or `./installer/install_macos.sh --uninstall` on a Mac.
 
 Questions: open an issue at https://github.com/Vats-Ankur/Read-Aloud/issues.

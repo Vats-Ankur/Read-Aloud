@@ -1,0 +1,14 @@
+# What Read Aloud needs to run on macOS (installed by installer/install_macos.sh)
+kokoro-onnx>=0.6.1
+onnxruntime>=1.20
+numpy>=2.0
+soundfile>=0.13
+sounddevice>=0.5
+PySide6-Essentials>=6.8
+pypdf>=5.0
+certifi
+pyobjc-framework-Cocoa>=11
+pyobjc-framework-Quartz>=11
+pyobjc-framework-ApplicationServices>=11
+# builds the app bundle
+pyinstaller>=6.10

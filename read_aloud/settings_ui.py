@@ -10,8 +10,9 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QHBoxLayout, QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton,
                                QSlider, QVBoxLayout)
 
-from . import APP_NAME, AUTHOR, __version__, smart_punct, winapi
+from . import APP_NAME, AUTHOR, __version__, smart_punct
 from .config import Settings
+from .desktop import IS_WINDOWS, native
 
 VOICE_NAMES = {
     "af": "American", "bf": "British", "hf": "Hindi accent",
@@ -106,6 +107,7 @@ class SettingsDialog(QDialog):
         layout = QVBoxLayout(self)
         for w in (voice_box, read_box, smart_box, office_box, about, buttons):
             layout.addWidget(w)
+        office_box.setVisible(IS_WINDOWS)     # Office add-ins exist only on Windows
 
         self._models_loaded.connect(self._show_models)
         self._pull_progress.connect(self.pull_bar.setValue)
@@ -162,7 +164,7 @@ class SettingsDialog(QDialog):
     # --- save -------------------------------------------------------------------
     def _save(self) -> None:
         try:
-            winapi.parse_hotkey(self.hotkey.text())
+            native.parse_hotkey(self.hotkey.text())
         except (ValueError, KeyError):
             QMessageBox.warning(self, APP_NAME, "Use a hotkey like Ctrl+Alt+A or Ctrl+Shift+F9.")
             return

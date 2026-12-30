@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / "Read Aloud"
-DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Read Aloud"
+if sys.platform == "win32":
+    APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / "Read Aloud"
+    DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Read Aloud"
+elif sys.platform == "darwin":
+    APP_DIR = DATA_DIR = Path.home() / "Library" / "Application Support" / "Read Aloud"
+else:
+    APP_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "read-aloud"
+    DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "read-aloud"
 LEGACY_NAME = "Alisha"   # folder name before the app was renamed in 0.2.2
 SETTINGS_FILE = APP_DIR / "settings.json"
 

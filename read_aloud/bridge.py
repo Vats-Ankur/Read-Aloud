@@ -9,7 +9,8 @@ is checked too, which blocks DNS-rebinding tricks.
 API (JSON):
     GET  /status                     -> {"app": "read_aloud", "version": ..., "state": ...}
     POST /speak    {"text": "..."}   -> starts reading the text
-    POST /control  {"action": "pause" | "stop" | "skip"}
+    POST /control  {"action": "pause" | "stop" | "skip" | "read-selection"}
+                   ("read-selection" is for local programs only, not browser extensions)
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import json
 import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from typing import Callable
 
 from . import __version__
@@ -134,7 +136,8 @@ def make_handler(handlers: Handlers, port: int, office_origins: tuple[str, ...])
                 self._reply(200, {"ok": True})
             elif self.path == "/control":
                 action = body.get("action")
-                if action not in ("pause", "stop", "skip"):
+                local = self.headers.get("Origin") is None
+                if action not in ("pause", "stop", "skip") and not (action == "read-selection" and local):
                     self._reply(400, {"error": "unknown action"})
                     return
                 handlers.control(action)
@@ -145,11 +148,20 @@ def make_handler(handlers: Handlers, port: int, office_origins: tuple[str, ...])
     return Handler
 
 
+class _LocalServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        """Skip HTTPServer's look-up of this computer's network name: we don't use it, and on
+        macOS it can take over 30 seconds."""
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 class BridgeServer:
     def __init__(self, handlers: Handlers, port: int = DEFAULT_PORT, office_origins: tuple[str, ...] = ()):
         self.port = port
-        self._server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(handlers, port, office_origins))
-        self._server.daemon_threads = True
+        self._server = _LocalServer(("127.0.0.1", port), make_handler(handlers, port, office_origins))
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True, name="read-aloud-bridge")
 
     def start(self) -> None:

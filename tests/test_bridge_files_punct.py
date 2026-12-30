@@ -69,6 +69,14 @@ def test_loading_returns_503_and_control_works(server):
     assert calls["control"] == ["stop"]
 
 
+def test_only_local_programs_can_ask_to_read_the_selection(server):
+    calls, _ = server
+    assert post("/control", {"action": "read-selection"})[0] == 200
+    with pytest.raises(urllib.error.HTTPError) as err:
+        post("/control", {"action": "read-selection"}, {"Origin": "chrome-extension://abcdef"})
+    assert err.value.code == 400 and calls["control"] == ["read-selection"]
+
+
 def test_bad_requests(server):
     for body in ({"text": ""}, {"nope": 1}):
         with pytest.raises(urllib.error.HTTPError) as err:

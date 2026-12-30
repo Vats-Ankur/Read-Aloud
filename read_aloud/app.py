@@ -9,9 +9,10 @@ from PySide6.QtCore import QObject, QPoint, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
-from . import APP_NAME, models, smart_punct, winapi
+from . import APP_NAME, models, smart_punct
 from .bridge import BridgeServer, Handlers
 from .config import Settings, models_dir
+from .desktop import native
 from .engine import Engine
 from .files import SUPPORTED, extract_text
 from .reader import Listener, Reader
@@ -78,7 +79,7 @@ class ReadAloudApp(QObject):
         self.watcher.selected.connect(self._on_selected)
         self.watcher.pressed.connect(self.button.hide_unless_under)
 
-        self.hotkey = winapi.HotkeyThread(self.settings.hotkey, s.hotkey.emit, s.hotkey_failed.emit)
+        self.hotkey = native.HotkeyThread(self.settings.hotkey, s.hotkey.emit, s.hotkey_failed.emit)
         self.hotkey.start()
         self._start_bridge()
         threading.Thread(target=self._load_engine, daemon=True).start()
@@ -89,7 +90,7 @@ class ReadAloudApp(QObject):
     def _build_menu(self) -> None:
         menu = QMenu()
         menu.addAction(f"Read selection\t{self.settings.hotkey}", self.read_selection)
-        menu.addAction("Read clipboard", lambda: self.speak(winapi.read_clipboard_text(), "clipboard"))
+        menu.addAction("Read clipboard", lambda: self.speak(native.read_clipboard_text(), "clipboard"))
         menu.addAction("Read a file…", self._read_file_dialog)
         menu.addSeparator()
         menu.addAction("Pause / resume", lambda: self._on_control("pause"))
@@ -181,10 +182,13 @@ class ReadAloudApp(QObject):
             return
         self._grabbing = True
         self.button.hide()
+        if native.GRAB_ON_UI_THREAD:   # Qt reads the Linux selection buffer, only on this thread
+            self._on_grabbed(native.grab_selected_text())
+            return
 
         def grab():
             try:
-                self.sig.grabbed.emit(winapi.grab_selected_text())
+                self.sig.grabbed.emit(native.grab_selected_text())
             except Exception as exc:
                 self.sig.error.emit(f"Could not read the selection: {exc}")
                 self.sig.grabbed.emit("")
@@ -238,6 +242,9 @@ class ReadAloudApp(QObject):
                 self._notify(f"Could not read the file: {exc}")
 
     def _on_control(self, action: str) -> None:
+        if action == "read-selection":
+            self.read_selection()
+            return
         if not self.reader:
             return
         if action == "pause":
@@ -250,7 +257,7 @@ class ReadAloudApp(QObject):
     def _on_speed(self, speed: float) -> None:
         self._update(speed=speed)
 
-    def _on_selected(self, pos: QPoint) -> None:
+    def _on_selected(self, pos: QPoint | None) -> None:
         if self.settings.floating_button:
             self.button.show_at(pos)
 
