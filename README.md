@@ -28,6 +28,14 @@ There is no cloud service, no account and no API key.
 
 The mini player shows the sentence being read, with pause, next sentence, stop and speed controls.
 
+## Linux and Mac (experimental)
+
+There is also a version for **Ubuntu 26.04** and for **Macs with an Apple chip** (macOS 14 or later). It lives on its own
+branch, with its own install steps: **[Read Aloud for Linux and macOS](https://github.com/Vats-Ankur/Read-Aloud/tree/linux-macos#readme)**.
+
+It reads selected text and files. The browser extensions and Office add-ins are not part of it, and the
+[releases page](https://github.com/Vats-Ankur/Read-Aloud/releases) has Windows files only.
+
 ## PC requirements
 
 **No graphics card (GPU) is needed.** Read Aloud runs on the processor.
